@@ -7,14 +7,13 @@ import re
 import unicodedata
 from typing import Any
 
-# Zero-width and invisible formatting characters often abused to evade keyword/ML filters
-ZERO_WIDTH_CHARS = {
-    "\u200b", "\u200c", "\u200d", "\u200e", "\u200f",
-    "\u202a", "\u202b", "\u202c", "\u202d", "\u202e",
-    "\u2060", "\u2061", "\u2062", "\u2063", "\u2064",
-    "\ufeff", "\u00ad", "\u034f", "\u061c",
-}
-ZERO_WIDTH_RE = re.compile("[" + "".join(ZERO_WIDTH_CHARS) + "]")
+# Zero-width and invisible formatting characters often abused to evade keyword/ML filters.
+# Note: \u200c (ZWNJ) and \u200d (ZWJ) are legitimate orthography in Malayalam and other Indic scripts
+# and are only stripped/flagged when they appear between non-Indic characters (e.g. Latin obfuscation).
+ALWAYS_STRIP_ZERO_WIDTH_RE = re.compile(
+    "[\u200b\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2060\u2061\u2062\u2063\u2064\ufeff\u00ad\u034f\u061c]"
+)
+NON_INDIC_JOINER_RE = re.compile(r"(?<![\u0900-\u0DFF])[\u200c\u200d]+(?![\u0900-\u0DFF])")
 
 # Common Cyrillic / Greek / mathematical homoglyph mapping to ASCII equivalents
 HOMOGLYPH_MAP: dict[str, str] = {
@@ -81,7 +80,8 @@ HINGLISH_MARKERS = {
 }
 MANGLISH_MARKERS = {
     "ningalude", "account", "panam", "ayakkuka", "udane", "nirthi", "vilikkuka",
-    "kittum", "thuka", "nanni", "sugham",
+    "kittum", "thuka", "nanni", "sugham", "cheyyuka", "cheyyan", "aakum", "aayi",
+    "vekkum", "kodukkuka", "parayuka", "thudangi", "ippol", "adiyanthira",
 }
 TANGLISH_MARKERS = {
     "ungal", "panam", "anuppungal", "udane", "udhavigal", "kanakku", "mudakkapadum",
@@ -89,11 +89,12 @@ TANGLISH_MARKERS = {
 
 
 def strip_zero_width(text: str) -> tuple[str, int]:
-    """Remove invisible/zero-width characters and return (cleaned_text, removed_count)."""
+    """Remove suspicious invisible/zero-width chars while preserving valid Indic ZWNJ/ZWJ."""
     if not text:
         return "", 0
-    cleaned, count = ZERO_WIDTH_RE.subn("", text)
-    return cleaned, count
+    cleaned, count1 = ALWAYS_STRIP_ZERO_WIDTH_RE.subn("", text)
+    cleaned, count2 = NON_INDIC_JOINER_RE.subn("", cleaned)
+    return cleaned, count1 + count2
 
 
 def replace_homoglyphs(text: str) -> tuple[str, int]:

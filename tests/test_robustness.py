@@ -66,6 +66,39 @@ def test_self_harm_takes_priority_over_scam_classifier(client):
     assert any(h["number"] == "14416" for h in a["crisis_details"]["helplines"])
 
 
+def test_malayalam_and_manglish_scam_detection_and_legit_nuance(client):
+    """Regression: Malayalam & Manglish banking phishing detected with exact offsets; legit alerts stay Low."""
+    ml_scams = [
+        "നിങ്ങളുടെ എസ്.ബി.ഐ അക്കൗണ്ട് 24 മണിക്കൂറിനുള്ളിൽ ബ്ലോക്ക് ചെയ്യപ്പെടും. ഉടൻ KYC അപ്‌ഡേറ്റ് ചെയ്യുക, OTP, ATM PIN, ബാങ്ക് പാസ്‌വേഡ് എന്നിവ നൽകുക.",
+        "അടിയന്തര അറിയിപ്പ്: നിങ്ങളുടെ ബാങ്ക് അക്കൗണ്ട് താൽക്കാലികമായി നിർത്തിവച്ചു. KYC പൂർത്തിയാക്കാൻ OTP ഉടൻ അയയ്ക്കുക.",
+        "അടിയന്തര അറിയിപ്പ്: നിങ്ങളുടെ ബാങ്ക് അക്കൗണ്ട് ബ്ലോക്ക് ചെയ്യപ്പെടും. ഉടൻ ഒടിപി, എടിഎം പിൻ, പാസ്‌വേഡ് എന്നിവ നൽകുക.",
+        "Dear customer, ningalude HDFC bank account block aakum. Urgent KYC update cheyyan OTP and ATM PIN share cheyyuka.",
+    ]
+    for txt in ml_scams:
+        r = client.post("/api/analyze/text", json={"text": txt})
+        assert r.status_code == 200
+        a = r.json()["analysis"]
+        assert a["is_scam"] is True, f"Malayalam/Manglish scam missed: {txt}"
+        assert a["risk_level"] in ("High", "Critical")
+        assert a["primary_category"] == "banking_fraud"
+        assert a["adversarial_flags"]["zero_width_count"] == 0
+        assert len(a["highlighted_phrases"]) >= 1
+        for hp in a["highlighted_phrases"]:
+            assert txt[hp["start"]:hp["end"]] == hp["phrase"]
+
+    ml_legit = [
+        "നിങ്ങളുടെ അക്കൗണ്ടിൽ നിന്നും 500 രൂപ പിൻവലിച്ചു. സംശയമുണ്ടെങ്കിൽ 1930-ൽ വിളിക്കുക. OTP ആരോടും പങ്കിടരുത്.",
+        "എസ്.ബി.ഐ അറിയിപ്പ്: ഒടിപി, എടിഎം പിൻ, സിവിവി എന്നിവ ആരോടും പങ്കിടരുത്. സഹായത്തിന് ശാഖയിൽ ബന്ധപ്പെടുക.",
+        "Ningalude account il ninnum Rs 450 debited aayi. Doubt undengil 1930 vilikkuka, OTP aarodum parayaruthu.",
+    ]
+    for txt in ml_legit:
+        r = client.post("/api/analyze/text", json={"text": txt})
+        assert r.status_code == 200
+        a = r.json()["analysis"]
+        assert a["is_scam"] is False, f"Legitimate Malayalam/Manglish alert falsely flagged: {txt} -> {a}"
+        assert a["risk_level"] == "Low"
+
+
 def test_extension_and_frontend_js_valid_syntax():
     root = Path(__file__).resolve().parent.parent
     for js_file in [

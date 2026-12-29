@@ -62,6 +62,12 @@ def test_preprocessing_normalization_and_languages():
     assert detect_language("तुमचे बँक खाते बंद होईल कृपया त्वरित करा")["code"] == "mr"
     assert detect_language("Aapka bank khata band ho jayega turant paise bhejo")["code"] == "hinglish"
 
+    # Indic ZWNJ/ZWJ in Malayalam must be preserved and NOT flagged as obfuscation
+    ml_zwnj = normalize_for_detection("നിങ്ങളുടെ KYC അപ്‌ഡേറ്റ് ചെയ്യുക, പാസ്‌വേഡ് നൽകുക")
+    assert ml_zwnj["zero_width_count"] == 0
+    assert ml_zwnj["obfuscation_detected"] is False
+    assert "\u200c" in ml_zwnj["normalized"]
+
 
 def test_security_utilities():
     pw_hash = hash_password("StrongPass#2026")

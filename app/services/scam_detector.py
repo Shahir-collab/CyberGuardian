@@ -36,6 +36,10 @@ def _get_models() -> dict[str, Any]:
 
 URL_IN_TEXT_RE = re.compile(r"(?:https?://|www\.)[^\s<>\"']+", re.IGNORECASE)
 NEGATION_PREFIX_RE = re.compile(r"\b(?:never|do\s+not|don'?t|avoid|stop)\s+(?:ever\s+)?$", re.IGNORECASE)
+INDIC_NEGATION_SUFFIX_RE = re.compile(
+    r"(?:രുത്|പങ്കിടരുത്|നൽകരുത്|അയക്കരുത്|അയയ്ക്കരുത്|പറയരുത്|ക്ലിക്ക്\s*ചെയ്യരുത്|parayaruthu|share\s*cheyyaruthu|mat\s+share|nahi\s+batana)\b",
+    re.IGNORECASE,
+)
 
 # AF-11: Prompt-injection detection inside untrusted user text
 PROMPT_INJECTION_PATTERNS = [
@@ -73,11 +77,20 @@ EXPLAINABLE_PHRASE_RULES: list[tuple[str, str, int, str, str]] = [
     ("tech_support_scam", "screen_sharing_or_apk", 28, r"\b(?:[a-z0-9_.-]+\.apk|install unknown|enable unknown sources)\b", "Unknown APK sideloading request"),
     ("identity_theft", "confidential_data_requests", 25, r"\b(?:upload|send)\b.{0,35}\b(?:aadhaar|aadhar|pan card|passport|debit card|cvv|atm pin)\b", "Sensitive identity document harvesting"),
     ("general_scam", "financial_pressure", 14, r"\b(?:electricity|power)\b.{0,40}\b(?:disconnected|cut tonight|update bill|call)\b", "Utility disconnection scam indicator"),
+    # Malayalam & Manglish (Malayalam-English) Scam Rules
+    ("banking_fraud", "fear", 26, r"(?:അക്കൗണ്ട്|ബാങ്ക്\s*അക്കൗണ്ട്|കെവൈസി|KYC|എടിഎം|കാർഡ്|സിം).{0,65}(?:ബ്ലോക്ക്|താൽക്കാലികമായി\s*നിർത്തി|നിർത്തിവയ്ക്കും|നിർത്തിവച്ചു|മരവിപ്പിക്കും|സസ്‌?പെൻഡ്|റദ്ദാക്കും|അടച്ചുപൂട്ടും)", "Malayalam account or KYC suspension threat"),
+    ("banking_fraud", "urgency", 20, r"(?:ഉടൻ|ഉടനെ|അടിയന്തര(?:\s*അറിയിപ്പ്)?|ഇപ്പോൾ\s*തന്നെ|24\s*മണിക്കൂറിനുള്ളിൽ|അവസാന\s*മുന്നറിയിപ്പ്|udane|ippol\s*thanne|adiyanthira)", "Malayalam / Manglish urgency pressure"),
+    ("banking_fraud", "phishing", 22, r"(?:KYC|കെവൈസി|അക്കൗണ്ട്|account).{0,45}(?:അപ്‌?ഡേറ്റ്|പുതുക്കുക|സ്ഥിരീകരിക്കുക|പൂർത്തിയാക്കുക|വെരിഫൈ|update\s*cheyy|verify\s*cheyy)", "Malayalam / Manglish KYC update demand"),
+    ("banking_fraud", "confidential_data_requests", 30, r"(?:OTP|ഒടിപി|ATM\s*PIN|എടിഎം\s*പിൻ|UPI\s*PIN|യുപിഐ\s*പിൻ|PIN|പിൻ|പാസ്‌?വേഡ്|password|CVV|സിവിവി|ആധാർ|പാൻ).{0,55}(?:നൽകുക|അയയ്ക്കുക|അയക്കുക|പങ്കിടുക|പറയുക|സമർപ്പിക്കുക|ടൈപ്പ്\s*ചെയ്യുക|ചെയ്യുക|ayakkuka|parayuka|nalkuka|share\s*cheyyuka|enter\s*cheyyuka|kodukkuka)", "Malayalam / Manglish OTP, PIN, or password request"),
+    ("banking_fraud", "confidential_data_requests", 30, r"(?:നൽകുക|അയയ്ക്കുക|അയക്കുക|പങ്കിടുക|പറയുക|ayakkuka|share\s*cheyyuka|send\s*cheyyuka).{0,45}(?:OTP|ഒടിപി|ATM\s*PIN|എടിഎം\s*പിൻ|UPI\s*PIN|യുപിഐ\s*പിൻ|PIN|പിൻ|പാസ്‌?വേഡ്|password|CVV|സിവിവി)", "Malayalam / Manglish credential harvesting request"),
+    ("banking_fraud", "fear", 24, r"(?:account|kyc|card|upi).{0,45}(?:block\s*aakum|freeze\s*aakum|nirthi\s*vekkum|suspend\s*aakum|mudangum)", "Manglish account suspension threat"),
+    ("police_impersonation", "arrest_threats", 34, r"(?:ഡിജിറ്റൽ\s*അറസ്റ്റ്|അറസ്റ്റ്\s*വാറന്റ്|സൈബർ\s*പോലീസ്|സിബിഐ|കസ്റ്റംസ്).{0,60}(?:പണം|അയയ്ക്കുക|നൽകുക|കേസ്|അറസ്റ്റ്)", "Malayalam fake arrest or police intimidation"),
+    ("qr_code_scam", "financial_pressure", 30, r"(?:QR|ക്യുആർ).{0,45}(?:സ്കാൻ\s*ചെയ്ത്|പണം\s*ലഭിക്കാൻ|റീഫണ്ട്|സമ്മാനം|panam\s*kittan)", "Malayalam QR-code 'receive money' trap"),
 ]
 
 # Legitimate informational government/bank advisories (SRS 3.4: never assume every mention of govt agency is fraud)
 BENIGN_OFFICIAL_ADVISORY_RE = re.compile(
-    r"\b(?:never share (?:your )?(?:otp|pin|cvv)|do not share otp|rbi kehta hai|official portal|gov\.in|org\.in|visit your nearest branch)\b",
+    r"(?:\b(?:never share (?:your )?(?:otp|pin|cvv)|do not share otp|rbi kehta hai|official portal|gov\.in|org\.in|visit your nearest branch|aarodum parayaruthu|share cheyyaruthu|1930 vilikkuka)\b|പങ്കിടരുത്|നൽകരുത്|അയയ്ക്കരുത്|1930-ൽ\s*വിളിക്കുക|ഔദ്യോഗിക\s*വെബ്സൈറ്റ്)",
     re.IGNORECASE,
 )
 
@@ -95,8 +108,9 @@ def _find_highlighted_phrases(original_text: str, deobfuscated_text: str) -> tup
         for m in re.finditer(pattern, text_to_search, re.IGNORECASE):
             s, e = m.span()
             prefix_window = text_to_search[max(0, s - 28):s]
-            if NEGATION_PREFIX_RE.search(prefix_window):
-                # Do not flag defensive safety advice like "Never share your OTP, password, or bank PIN"
+            suffix_window = text_to_search[e:min(len(text_to_search), e + 24)]
+            if NEGATION_PREFIX_RE.search(prefix_window) or INDIC_NEGATION_SUFFIX_RE.search(m.group(0) + suffix_window):
+                # Do not flag defensive safety advice like "Never share your OTP" or "OTP ആരോടും പങ്കിടരുത്"
                 continue
             phrase = original_text[s:e] if not map_to_orig else m.group(0)
             if map_to_orig and original_text:

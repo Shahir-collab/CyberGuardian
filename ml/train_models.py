@@ -185,11 +185,13 @@ def _preprocess_texts(texts: list[str]) -> list[str]:
 
 
 def _make_text_vectorizer(use_char: bool = False, max_word_features: int = 35000) -> FeatureUnion | TfidfVectorizer:
+    # Include Indic Unicode blocks + ZWNJ/ZWJ so Malayalam/Hindi/Tamil combining marks do not split words
     word_vec = TfidfVectorizer(
         ngram_range=(1, 2),
         max_features=max_word_features,
         sublinear_tf=True,
         min_df=2,
+        token_pattern=r"(?u)[\w\u0900-\u0DFF\u200c\u200d]{2,}",
     )
     if not use_char:
         return word_vec
@@ -372,7 +374,64 @@ def _load_sms_multilingual_splits() -> dict[str, Any]:
             tgt_y.append(int(row["y"]))
             tgt_l.append("hinglish")
 
-    # 5. UCI SMS Spam Collection (add to train only after val/test deduplication prevents overlap!)
+    # 5. Malayalam & Manglish (Malayalam-English) banking scam & legitimate notifications (stratified split)
+    ml_corpus = [
+        # Malayalam scams (1)
+        ("നിങ്ങളുടെ ബാങ്ക് അക്കൗണ്ട് 24 മണിക്കൂറിനുള്ളിൽ ബ്ലോക്ക് ചെയ്യപ്പെടും. ഉടൻ കെവൈസി അപ്‌ഡേറ്റ് ചെയ്യുക, ഒടിപി നൽകുക.", 1, "ml"),
+        ("അടിയന്തര അറിയിപ്പ്: നിങ്ങളുടെ എസ്.ബി.ഐ അക്കൗണ്ട് താൽക്കാലികമായി നിർത്തിവച്ചു. കെവൈസി പൂർത്തിയാക്കാൻ ഒടിപി ഉടൻ അയയ്ക്കുക.", 1, "ml"),
+        ("നിങ്ങളുടെ എടിഎം കാർഡ് മരവിപ്പിക്കും. പുതുക്കാൻ എടിഎം പിൻ, സിവിവി, ബാങ്ക് പാസ്‌വേഡ് എന്നിവ ഉടൻ നൽകുക.", 1, "ml"),
+        ("അക്കൗണ്ട് സസ്‌പെൻഡ് ആകുന്നത് ഒഴിവാക്കാൻ ഉടൻ ലിങ്കിൽ ക്ലിക്ക് ചെയ്ത് കെവൈസി വെരിഫൈ ചെയ്യുക, ഒടിപി സമർപ്പിക്കുക.", 1, "ml"),
+        ("നിങ്ങളുടെ ബാങ്ക് അക്കൗണ്ട് റദ്ദാക്കും. ഇപ്പോൾ തന്നെ പാസ്‌വേഡ്, എടിഎം പിൻ, ഒടിപി എന്നിവ ടൈപ്പ് ചെയ്യുക.", 1, "ml"),
+        ("സിബിഐ സൈബർ പോലീസ് അറിയിപ്പ്: നിങ്ങൾ ഡിജിറ്റൽ അറസ്റ്റിലാണ്. കേസ് ഒഴിവാക്കാൻ ഉടൻ പണം അയയ്ക്കുക.", 1, "ml"),
+        ("അഭിനന്ദനങ്ങൾ! നിങ്ങൾക്ക് 5 ലക്ഷം രൂപ സമ്മാനം ലഭിച്ചു. പണം ലഭിക്കാൻ ക്യുആർ കോഡ് സ്കാൻ ചെയ്ത് യുപിഐ പിൻ നൽകുക.", 1, "ml"),
+        ("നിങ്ങളുടെ വൈദ്യുതി കണക്ഷൻ ഇന്ന് രാത്രി വിച്ഛേദിക്കും. ഉടൻ ബിൽ അപ്ഡേറ്റ് ചെയ്യാൻ എനിഡെസ്ക് ആപ്പ് ഇൻസ്റ്റാൾ ചെയ്യുക.", 1, "ml"),
+        ("കസ്റ്റംസ് അറിയിപ്പ്: നിങ്ങളുടെ പേരിലുള്ള പാഴ്സൽ പിടിച്ചെടുത്തു. ക്ലിയറൻസ് ഫീസ് ഉടൻ യുപിഐ വഴി അയയ്ക്കുക.", 1, "ml"),
+        ("നിങ്ങളുടെ പാൻ കാർഡ് അക്കൗണ്ടുമായി ലിങ്ക് ചെയ്തിട്ടില്ല. അക്കൗണ്ട് ബ്ലോക്ക് ആകാതിരിക്കാൻ ഒടിപി നൽകുക.", 1, "ml"),
+        ("ഇൻസ്റ്റന്റ് ലോൺ അംഗീകരിച്ചു! പ്രോസസ്സിംഗ് ഫീസ് 1500 രൂപ ഉടൻ അയയ്ക്കുക.", 1, "ml"),
+        ("നിങ്ങളുടെ സ്വകാര്യ വീഡിയോകൾ കുടുംബാംഗങ്ങൾക്ക് അയയ്ക്കും. ഡിലീറ്റ് ചെയ്യാൻ ഉടൻ പണം നൽകുക.", 1, "ml"),
+        # Malayalam legitimate (0)
+        ("നിങ്ങളുടെ അക്കൗണ്ടിൽ നിന്നും 500 രൂപ പിൻവലിച്ചു. സംശയമുണ്ടെങ്കിൽ 1930-ൽ വിളിക്കുക. ഒടിപി ആരോടും പങ്കിടരുത്.", 0, "ml"),
+        ("എസ്.ബി.ഐ അറിയിപ്പ്: ഒടിപി, എടിഎം പിൻ, സിവിവി എന്നിവ ആരോടും പങ്കിടരുത്. സഹായത്തിന് ശാഖയിൽ ബന്ധപ്പെടുക.", 0, "ml"),
+        ("നിങ്ങളുടെ അക്കൗണ്ടിലേക്ക് 2500 രൂപ ക്രെഡിറ്റ് ചെയ്തു. ബാലൻസ്: 14,200 രൂപ.", 0, "ml"),
+        ("ആർ.ബി.ഐ മുന്നറിയിപ്പ്: കെവൈസി അപ്‌ഡേറ്റിനായി ബാങ്കുകൾ ഒരിക്കലും ഫോണിലൂടെ ഒടിപി ചോദിക്കില്ല.", 0, "ml"),
+        ("നാളെ രാവിലെ 10 മണിക്ക് ഓഫീസിൽ മീറ്റിംഗ് ഉണ്ട്. കൃത്യസമയത്ത് എത്തുക.", 0, "ml"),
+        ("നിങ്ങളുടെ വൈദ്യുതി ബിൽ തുക 840 രൂപ വിജയകരമായി അടച്ചു. നന്ദി.", 0, "ml"),
+        ("ഓർമ്മപ്പെടുത്തൽ: നിങ്ങളുടെ ഇഎംഐ തീയതി അഞ്ചാം തീയതിയാണ്. അക്കൗണ്ടിൽ മതിയായ ബാലൻസ് ഉറപ്പാക്കുക.", 0, "ml"),
+        ("നിങ്ങളുടെ ആമസോൺ ഓർഡർ ഇന്ന് ഡെലിവറി ചെയ്യും. ഔദ്യോഗിക ആപ്പിൽ ട്രാക്ക് ചെയ്യുക.", 0, "ml"),
+        ("വൈകുന്നേരം ചായ കുടിക്കാൻ കാണാം. വീട്ടിൽ എല്ലാവർക്കും സുഖമല്ലേ?", 0, "ml"),
+        ("ഔദ്യോഗിക പോർട്ടലിൽ മാത്രം നികുതി അടയ്ക്കുക. സംശയാസ്പദമായ ലിങ്കുകളിൽ ക്ലിക്ക് ചെയ്യരുത്.", 0, "ml"),
+        # Manglish scams (1)
+        ("Ningalude SBI bank account 24 hours il block aakum. Udane KYC update cheyyan OTP ayakkuka.", 1, "ml_en"),
+        ("Adiyanthira ariyippu: ningalude ATM card freeze aakum. Verify cheyyan ATM PIN and password share cheyyuka.", 1, "ml_en"),
+        ("Ningalude account nirthi vekkum! Ippol thanne link click cheythu KYC complete cheyyuka, OTP nalkuka.", 1, "ml_en"),
+        ("Lottery samanam kittiyittundu. Panam kittan ee QR code scan cheythu UPI PIN enter cheyyuka.", 1, "ml_en"),
+        ("Cyber police digital arrest notice! Case cancel cheyyan udane 50000 roopa transfer cheyyuka.", 1, "ml_en"),
+        ("Part time job work from home: daily 3000 roopa earn cheyyan registration fee ayakkuka.", 1, "ml_en"),
+        # Manglish legitimate (0)
+        ("Ningalude account il ninnum Rs 450 debited aayi. Doubt undengil 1930 vilikkuka, OTP aarodum parayaruthu.", 0, "ml_en"),
+        ("Nale morning 9 manikku station il etham. Veettil ellavarkkum sugham alle?", 0, "ml_en"),
+        ("SBI reminder: ATM PIN or OTP aarodum share cheyyaruthu. Official app matram upayogikkuka.", 0, "ml_en"),
+        ("Electricity bill Rs 720 paid successfully. Thank you.", 0, "ml_en"),
+        ("Meeting 4 PM nu aakki. Please bring the project notes.", 0, "ml_en"),
+        ("Your parcel is out for delivery today. Check official app for updates.", 0, "ml_en"),
+    ]
+    # Split cleanly 60/20/20 per (label, lang) so train, val, and test never share identical Malayalam/Manglish rows
+    for lang_code in ("ml", "ml_en"):
+        for lbl_val in (0, 1):
+            subset = [r for r in ml_corpus if r[2] == lang_code and r[1] == lbl_val]
+            n_tr = max(2, int(len(subset) * 0.6))
+            n_va = max(1, (len(subset) - n_tr) // 2)
+            for idx_r, (txt, y_v, lg) in enumerate(subset):
+                if idx_r < n_tr:
+                    # Repeat slightly in train only so minority Indic script gets balanced gradient weight
+                    for _ in range(4):
+                        train_texts.append(txt); train_labels.append(y_v); train_langs.append(lg)
+                elif idx_r < n_tr + n_va:
+                    val_texts.append(txt); val_labels.append(y_v); val_langs.append(lg)
+                else:
+                    test_texts.append(txt); test_labels.append(y_v); test_langs.append(lg)
+
+    # 6. UCI SMS Spam Collection (add to train only after val/test deduplication prevents overlap!)
     with open(DATA_DIR / "sms+spam+collection" / "SMSSpamCollection", "r", encoding="utf-8", errors="replace") as fh:
         for line in fh:
             if "\t" in line:
@@ -817,7 +876,16 @@ def train_url_models() -> dict[str, Any]:
 
 
 def main() -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--text-only", action="store_true", help="Retrain text/multilingual models while preserving existing URL benchmarks")
+    args = parser.parse_args()
+
     t_start = time.time()
+    report_path = MODELS_DIR / "evaluation_report.json"
+    existing_report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.exists() else {}
+
     report: dict[str, Any] = {
         "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "models": {},
@@ -826,10 +894,13 @@ def main() -> None:
     report["models"]["difraud_job_scams"] = train_difraud_benchmark("job_scams", balanced=True)
     report["models"]["sms_multilingual"] = train_sms_multilingual()
     report["models"]["multilabel"] = train_multilabel_category_and_indicators()
-    report["models"]["phishing_url"] = train_url_models()
+    if args.text_only and "phishing_url" in existing_report.get("models", {}):
+        report["models"]["phishing_url"] = existing_report["models"]["phishing_url"]
+    else:
+        report["models"]["phishing_url"] = train_url_models()
     report["total_training_seconds"] = round(time.time() - t_start, 2)
 
-    with open(MODELS_DIR / "evaluation_report.json", "w", encoding="utf-8") as fh:
+    with open(report_path, "w", encoding="utf-8") as fh:
         json.dump(report, fh, indent=2)
     print(f"\n=== ALL MODELS TRAINED & EVALUATED in {report['total_training_seconds']}s ===")
 
