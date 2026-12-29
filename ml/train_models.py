@@ -39,8 +39,19 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from ml.multilingual_corpus import MULTILINGUAL_CORPUS
 from ml.preprocessing import canonical_text_key, normalize_for_detection
 from ml.url_features import URL_FEATURE_NAMES, extract_url_components
+
+INDIC_LANG_CODES = {
+    "hi", "hinglish",
+    "ml", "ml_en",
+    "bn", "bn_en",
+    "ta", "ta_en",
+    "kn", "kn_en",
+    "te", "te_en",
+    "mr", "mr_en",
+}
 
 DATA_DIR = ROOT_DIR / "data"
 MODELS_DIR = ROOT_DIR / "models"
@@ -184,23 +195,30 @@ def _preprocess_texts(texts: list[str]) -> list[str]:
     return [normalize_for_detection(t)["deobfuscated"] for t in texts]
 
 
-def _make_text_vectorizer(use_char: bool = False, max_word_features: int = 35000) -> FeatureUnion | TfidfVectorizer:
-    # Include Indic Unicode blocks + ZWNJ/ZWJ so Malayalam/Hindi/Tamil combining marks do not split words
+def _make_text_vectorizer(
+    use_char: bool = False,
+    max_word_features: int = 35000,
+    word_min_df: int = 2,
+    char_min_df: int = 3,
+    char_ngram_range: tuple[int, int] = (3, 5),
+    max_char_features: int = 25000,
+) -> FeatureUnion | TfidfVectorizer:
+    # Include Indic Unicode blocks + ZWNJ/ZWJ so Malayalam/Bengali/Hindi/Tamil/Kannada/Telugu/Marathi combining marks do not split words
     word_vec = TfidfVectorizer(
         ngram_range=(1, 2),
         max_features=max_word_features,
         sublinear_tf=True,
-        min_df=2,
+        min_df=word_min_df,
         token_pattern=r"(?u)[\w\u0900-\u0DFF\u200c\u200d]{2,}",
     )
     if not use_char:
         return word_vec
     char_vec = TfidfVectorizer(
         analyzer="char_wb",
-        ngram_range=(3, 5),
-        max_features=25000,
+        ngram_range=char_ngram_range,
+        max_features=max_char_features,
         sublinear_tf=True,
-        min_df=3,
+        min_df=char_min_df,
     )
     return FeatureUnion([("word", word_vec), ("char", char_vec)])
 
@@ -374,58 +392,18 @@ def _load_sms_multilingual_splits() -> dict[str, Any]:
             tgt_y.append(int(row["y"]))
             tgt_l.append("hinglish")
 
-    # 5. Malayalam & Manglish (Malayalam-English) banking scam & legitimate notifications (stratified split)
-    ml_corpus = [
-        # Malayalam scams (1)
-        ("നിങ്ങളുടെ ബാങ്ക് അക്കൗണ്ട് 24 മണിക്കൂറിനുള്ളിൽ ബ്ലോക്ക് ചെയ്യപ്പെടും. ഉടൻ കെവൈസി അപ്‌ഡേറ്റ് ചെയ്യുക, ഒടിപി നൽകുക.", 1, "ml"),
-        ("അടിയന്തര അറിയിപ്പ്: നിങ്ങളുടെ എസ്.ബി.ഐ അക്കൗണ്ട് താൽക്കാലികമായി നിർത്തിവച്ചു. കെവൈസി പൂർത്തിയാക്കാൻ ഒടിപി ഉടൻ അയയ്ക്കുക.", 1, "ml"),
-        ("നിങ്ങളുടെ എടിഎം കാർഡ് മരവിപ്പിക്കും. പുതുക്കാൻ എടിഎം പിൻ, സിവിവി, ബാങ്ക് പാസ്‌വേഡ് എന്നിവ ഉടൻ നൽകുക.", 1, "ml"),
-        ("അക്കൗണ്ട് സസ്‌പെൻഡ് ആകുന്നത് ഒഴിവാക്കാൻ ഉടൻ ലിങ്കിൽ ക്ലിക്ക് ചെയ്ത് കെവൈസി വെരിഫൈ ചെയ്യുക, ഒടിപി സമർപ്പിക്കുക.", 1, "ml"),
-        ("നിങ്ങളുടെ ബാങ്ക് അക്കൗണ്ട് റദ്ദാക്കും. ഇപ്പോൾ തന്നെ പാസ്‌വേഡ്, എടിഎം പിൻ, ഒടിപി എന്നിവ ടൈപ്പ് ചെയ്യുക.", 1, "ml"),
-        ("സിബിഐ സൈബർ പോലീസ് അറിയിപ്പ്: നിങ്ങൾ ഡിജിറ്റൽ അറസ്റ്റിലാണ്. കേസ് ഒഴിവാക്കാൻ ഉടൻ പണം അയയ്ക്കുക.", 1, "ml"),
-        ("അഭിനന്ദനങ്ങൾ! നിങ്ങൾക്ക് 5 ലക്ഷം രൂപ സമ്മാനം ലഭിച്ചു. പണം ലഭിക്കാൻ ക്യുആർ കോഡ് സ്കാൻ ചെയ്ത് യുപിഐ പിൻ നൽകുക.", 1, "ml"),
-        ("നിങ്ങളുടെ വൈദ്യുതി കണക്ഷൻ ഇന്ന് രാത്രി വിച്ഛേദിക്കും. ഉടൻ ബിൽ അപ്ഡേറ്റ് ചെയ്യാൻ എനിഡെസ്ക് ആപ്പ് ഇൻസ്റ്റാൾ ചെയ്യുക.", 1, "ml"),
-        ("കസ്റ്റംസ് അറിയിപ്പ്: നിങ്ങളുടെ പേരിലുള്ള പാഴ്സൽ പിടിച്ചെടുത്തു. ക്ലിയറൻസ് ഫീസ് ഉടൻ യുപിഐ വഴി അയയ്ക്കുക.", 1, "ml"),
-        ("നിങ്ങളുടെ പാൻ കാർഡ് അക്കൗണ്ടുമായി ലിങ്ക് ചെയ്തിട്ടില്ല. അക്കൗണ്ട് ബ്ലോക്ക് ആകാതിരിക്കാൻ ഒടിപി നൽകുക.", 1, "ml"),
-        ("ഇൻസ്റ്റന്റ് ലോൺ അംഗീകരിച്ചു! പ്രോസസ്സിംഗ് ഫീസ് 1500 രൂപ ഉടൻ അയയ്ക്കുക.", 1, "ml"),
-        ("നിങ്ങളുടെ സ്വകാര്യ വീഡിയോകൾ കുടുംബാംഗങ്ങൾക്ക് അയയ്ക്കും. ഡിലീറ്റ് ചെയ്യാൻ ഉടൻ പണം നൽകുക.", 1, "ml"),
-        # Malayalam legitimate (0)
-        ("നിങ്ങളുടെ അക്കൗണ്ടിൽ നിന്നും 500 രൂപ പിൻവലിച്ചു. സംശയമുണ്ടെങ്കിൽ 1930-ൽ വിളിക്കുക. ഒടിപി ആരോടും പങ്കിടരുത്.", 0, "ml"),
-        ("എസ്.ബി.ഐ അറിയിപ്പ്: ഒടിപി, എടിഎം പിൻ, സിവിവി എന്നിവ ആരോടും പങ്കിടരുത്. സഹായത്തിന് ശാഖയിൽ ബന്ധപ്പെടുക.", 0, "ml"),
-        ("നിങ്ങളുടെ അക്കൗണ്ടിലേക്ക് 2500 രൂപ ക്രെഡിറ്റ് ചെയ്തു. ബാലൻസ്: 14,200 രൂപ.", 0, "ml"),
-        ("ആർ.ബി.ഐ മുന്നറിയിപ്പ്: കെവൈസി അപ്‌ഡേറ്റിനായി ബാങ്കുകൾ ഒരിക്കലും ഫോണിലൂടെ ഒടിപി ചോദിക്കില്ല.", 0, "ml"),
-        ("നാളെ രാവിലെ 10 മണിക്ക് ഓഫീസിൽ മീറ്റിംഗ് ഉണ്ട്. കൃത്യസമയത്ത് എത്തുക.", 0, "ml"),
-        ("നിങ്ങളുടെ വൈദ്യുതി ബിൽ തുക 840 രൂപ വിജയകരമായി അടച്ചു. നന്ദി.", 0, "ml"),
-        ("ഓർമ്മപ്പെടുത്തൽ: നിങ്ങളുടെ ഇഎംഐ തീയതി അഞ്ചാം തീയതിയാണ്. അക്കൗണ്ടിൽ മതിയായ ബാലൻസ് ഉറപ്പാക്കുക.", 0, "ml"),
-        ("നിങ്ങളുടെ ആമസോൺ ഓർഡർ ഇന്ന് ഡെലിവറി ചെയ്യും. ഔദ്യോഗിക ആപ്പിൽ ട്രാക്ക് ചെയ്യുക.", 0, "ml"),
-        ("വൈകുന്നേരം ചായ കുടിക്കാൻ കാണാം. വീട്ടിൽ എല്ലാവർക്കും സുഖമല്ലേ?", 0, "ml"),
-        ("ഔദ്യോഗിക പോർട്ടലിൽ മാത്രം നികുതി അടയ്ക്കുക. സംശയാസ്പദമായ ലിങ്കുകളിൽ ക്ലിക്ക് ചെയ്യരുത്.", 0, "ml"),
-        # Manglish scams (1)
-        ("Ningalude SBI bank account 24 hours il block aakum. Udane KYC update cheyyan OTP ayakkuka.", 1, "ml_en"),
-        ("Adiyanthira ariyippu: ningalude ATM card freeze aakum. Verify cheyyan ATM PIN and password share cheyyuka.", 1, "ml_en"),
-        ("Ningalude account nirthi vekkum! Ippol thanne link click cheythu KYC complete cheyyuka, OTP nalkuka.", 1, "ml_en"),
-        ("Lottery samanam kittiyittundu. Panam kittan ee QR code scan cheythu UPI PIN enter cheyyuka.", 1, "ml_en"),
-        ("Cyber police digital arrest notice! Case cancel cheyyan udane 50000 roopa transfer cheyyuka.", 1, "ml_en"),
-        ("Part time job work from home: daily 3000 roopa earn cheyyan registration fee ayakkuka.", 1, "ml_en"),
-        # Manglish legitimate (0)
-        ("Ningalude account il ninnum Rs 450 debited aayi. Doubt undengil 1930 vilikkuka, OTP aarodum parayaruthu.", 0, "ml_en"),
-        ("Nale morning 9 manikku station il etham. Veettil ellavarkkum sugham alle?", 0, "ml_en"),
-        ("SBI reminder: ATM PIN or OTP aarodum share cheyyaruthu. Official app matram upayogikkuka.", 0, "ml_en"),
-        ("Electricity bill Rs 720 paid successfully. Thank you.", 0, "ml_en"),
-        ("Meeting 4 PM nu aakki. Please bring the project notes.", 0, "ml_en"),
-        ("Your parcel is out for delivery today. Check official app for updates.", 0, "ml_en"),
-    ]
-    # Split cleanly 60/20/20 per (label, lang) so train, val, and test never share identical Malayalam/Manglish rows
-    for lang_code in ("ml", "ml_en"):
+    # 5. Native Indic & Romanized Multilingual Corpus (bn, ml, ta, kn, te, mr, hi + *_en, 60/20/20 stratified split)
+    multilingual_lang_codes = sorted({r[2] for r in MULTILINGUAL_CORPUS})
+    for lang_code in multilingual_lang_codes:
         for lbl_val in (0, 1):
-            subset = [r for r in ml_corpus if r[2] == lang_code and r[1] == lbl_val]
-            n_tr = max(2, int(len(subset) * 0.6))
-            n_va = max(1, (len(subset) - n_tr) // 2)
-            for idx_r, (txt, y_v, lg) in enumerate(subset):
+            subset = [r for r in MULTILINGUAL_CORPUS if r[2] == lang_code and r[1] == lbl_val]
+            n = len(subset)
+            n_te = max(1, round(n * 0.2)) if n >= 3 else 0
+            n_va = max(1, round(n * 0.2)) if (n - n_te) >= 2 else 0
+            n_tr = n - n_va - n_te
+            for idx_r, (txt, y_v, lg, _cats, _inds) in enumerate(subset):
                 if idx_r < n_tr:
-                    # Repeat slightly in train only so minority Indic script gets balanced gradient weight
-                    for _ in range(4):
-                        train_texts.append(txt); train_labels.append(y_v); train_langs.append(lg)
+                    train_texts.append(txt); train_labels.append(y_v); train_langs.append(lg)
                 elif idx_r < n_tr + n_va:
                     val_texts.append(txt); val_labels.append(y_v); val_langs.append(lg)
                 else:
@@ -451,10 +429,19 @@ def _load_sms_multilingual_splits() -> dict[str, Any]:
     return cleaned
 
 
-def train_sms_multilingual() -> dict[str, Any]:
+def _compute_language_weights(langs: list[str] | None, target_eff_count: float = 800.0, max_weight: float = 25.0) -> np.ndarray | None:
+    if not langs:
+        return None
+    counts = Counter(langs)
+    weights = [min(max_weight, max(1.0, target_eff_count / max(counts[l], 1))) for l in langs]
+    return np.array(weights, dtype=np.float64)
+
+
+def train_sms_multilingual(ds: dict[str, Any] | None = None) -> dict[str, Any]:
     """Train multilingual SMS/message scam classifier & compute per-language recall/FPR (SRS 16.3)."""
     print("\n--- Training Multilingual SMS & Indian/Hinglish Scam Classifier ---")
-    ds = _load_sms_multilingual_splits()
+    if ds is None:
+        ds = _load_sms_multilingual_splits()
     print(
         f"  Clean train={len(ds['train_texts'])}, val={len(ds['val_texts'])}, test={len(ds['test_texts'])}, "
         f"removed_dups={ds['removed_train_duplicates']}, removed_overlap={ds['removed_train_val_test_overlap']}"
@@ -462,6 +449,7 @@ def train_sms_multilingual() -> dict[str, Any]:
 
     X_train = _preprocess_texts(ds["train_texts"])
     y_train = np.array(ds["train_labels"])
+    sample_weights = _compute_language_weights(ds.get("train_langs"), target_eff_count=900.0, max_weight=25.0)
     X_val = _preprocess_texts(ds["val_texts"])
     y_val = np.array(ds["val_labels"])
     X_test = _preprocess_texts(ds["test_texts"])
@@ -509,7 +497,10 @@ def train_sms_multilingual() -> dict[str, Any]:
 
     for name, pipe in candidates.items():
         t0 = time.time()
-        pipe.fit(X_train, y_train)
+        if sample_weights is not None:
+            pipe.fit(X_train, y_train, clf__sample_weight=sample_weights)
+        else:
+            pipe.fit(X_train, y_train)
         val_probs = pipe.predict_proba(X_val)[:, 1]
         thresh = tune_threshold_on_val(y_val, val_probs)
         val_metrics = compute_binary_metrics(y_val, val_probs, thresh)
@@ -561,6 +552,123 @@ def train_sms_multilingual() -> dict[str, Any]:
         "test_size": len(X_test),
         "removed_train_duplicates": ds["removed_train_duplicates"],
         "removed_train_val_test_overlap": ds["removed_train_val_test_overlap"],
+        "best_model": best_name,
+        "selected_threshold": best_thresh,
+        "candidates": results,
+        "per_language_test": per_language,
+    }
+
+
+def train_indic_multilingual(ds: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Train dedicated Indic + Romanized-regional classifier across hi/hinglish/ml/bn/ta/kn/te/mr."""
+    print("\n--- Training Dedicated Indic & Regional Multilingual Scam Classifier ---")
+    if ds is None:
+        ds = _load_sms_multilingual_splits()
+
+    def _filter_indic(texts: list[str], labels: list[int], langs: list[str]) -> tuple[list[str], np.ndarray, list[str]]:
+        f_t, f_y, f_l = [], [], []
+        for t, y, l in zip(texts, labels, langs):
+            if l in INDIC_LANG_CODES:
+                f_t.append(t)
+                f_y.append(int(y))
+                f_l.append(l)
+        return f_t, np.array(f_y, dtype=np.int32), f_l
+
+    tr_raw, y_train, tr_langs = _filter_indic(ds["train_texts"], ds["train_labels"], ds["train_langs"] or [])
+    va_raw, y_val, va_langs = _filter_indic(ds["val_texts"], ds["val_labels"], ds["val_langs"] or [])
+    te_raw, y_test, te_langs = _filter_indic(ds["test_texts"], ds["test_labels"], ds["test_langs"] or [])
+
+    X_train = _preprocess_texts(tr_raw)
+    X_val = _preprocess_texts(va_raw)
+    X_test = _preprocess_texts(te_raw)
+    indic_weights = _compute_language_weights(tr_langs, target_eff_count=650.0, max_weight=30.0)
+    print(f"  Indic subset: train={len(X_train)}, val={len(X_val)}, test={len(X_test)}, langs={len(set(tr_langs))}")
+
+    def _indic_vec():
+        return _make_text_vectorizer(
+            use_char=True,
+            max_word_features=40000,
+            word_min_df=1,
+            char_min_df=2,
+            char_ngram_range=(2, 5),
+            max_char_features=35000,
+        )
+
+    candidates: dict[str, Any] = {
+        "naive_bayes": Pipeline([
+            ("tfidf", _indic_vec()),
+            ("clf", MultinomialNB(alpha=0.25)),
+        ]),
+        "logistic_regression": Pipeline([
+            ("tfidf", _indic_vec()),
+            ("clf", LogisticRegression(max_iter=1200, class_weight="balanced", C=3.0, random_state=SEED)),
+        ]),
+        "linear_svm": Pipeline([
+            ("tfidf", _indic_vec()),
+            ("clf", CalibratedClassifierCV(
+                LinearSVC(class_weight="balanced", C=1.2, random_state=SEED, dual="auto"),
+                cv=3,
+                method="sigmoid",
+            )),
+        ]),
+    }
+
+    results: dict[str, Any] = {}
+    best_name = ""
+    best_val_f1 = -1.0
+    best_pipe = None
+    best_thresh = 0.5
+    best_test_probs = None
+
+    for name, pipe in candidates.items():
+        t0 = time.time()
+        if indic_weights is not None:
+            pipe.fit(X_train, y_train, clf__sample_weight=indic_weights)
+        else:
+            pipe.fit(X_train, y_train)
+        val_probs = pipe.predict_proba(X_val)[:, 1]
+        thresh = tune_threshold_on_val(y_val, val_probs)
+        val_metrics = compute_binary_metrics(y_val, val_probs, thresh)
+        test_probs = pipe.predict_proba(X_test)[:, 1]
+        test_metrics = compute_binary_metrics(y_test, test_probs, thresh)
+        elapsed = round(time.time() - t0, 2)
+        results[name] = {"validation": val_metrics, "test": test_metrics, "train_seconds": elapsed}
+        print(
+            f"  [indic/{name}] val_f1={val_metrics['f1']} | test: P={test_metrics['precision']} "
+            f"R={test_metrics['recall']} F1={test_metrics['f1']} FPR={test_metrics['fpr']} ({elapsed}s)"
+        )
+        if val_metrics["f1"] > best_val_f1:
+            best_val_f1 = val_metrics["f1"]
+            best_name = name
+            best_pipe = pipe
+            best_thresh = thresh
+            best_test_probs = test_probs
+
+    per_language: dict[str, Any] = {}
+    for lang in sorted(set(te_langs)):
+        idxs = [i for i, l in enumerate(te_langs) if l == lang]
+        if not idxs:
+            continue
+        m = compute_binary_metrics(y_test[idxs], best_test_probs[idxs], best_thresh)  # type: ignore[index]
+        per_language[lang] = {"count": len(idxs), **m}
+        print(f"    Indic Lang [{lang}] n={len(idxs)}: P={m['precision']}, R={m['recall']}, F1={m['f1']}, FPR={m['fpr']}")
+
+    joblib.dump(
+        {
+            "pipeline": best_pipe,
+            "threshold": best_thresh,
+            "model_name": best_name,
+            "per_language": per_language,
+            "supported_langs": sorted(INDIC_LANG_CODES),
+        },
+        MODELS_DIR / "indic_multilingual_clf.joblib",
+    )
+
+    return {
+        "dataset": "indic_regional_combined",
+        "train_size": len(X_train),
+        "val_size": len(X_val),
+        "test_size": len(X_test),
         "best_model": best_name,
         "selected_threshold": best_thresh,
         "candidates": results,
@@ -747,15 +855,28 @@ def train_multilabel_category_and_indicators() -> dict[str, Any]:
         texts.append(str(row["text"]))
         cat_labels.append(aud_map.get(str(row["scam_type"]), ["general_scam"]) if row["label"] == "scam" else [])
 
-    # Curated SRS category & indicator examples (split train/test carefully)
+    # Curated SRS category & indicator examples + Multilingual Indic corpus train split (no test leakage)
     curated = _curated_multilabel_examples()
-    # Replicate curated examples slightly in train so rare classes (sextortion, romance, qr, etc.) learn robust weights
     for t, cats, inds in curated:
         for _ in range(8):
             texts.append(t)
             cat_labels.append(cats)
             ind_texts.append(t)
             ind_labels.append(inds)
+
+    for lang_code in sorted({r[2] for r in MULTILINGUAL_CORPUS}):
+        for lbl_val in (0, 1):
+            subset = [r for r in MULTILINGUAL_CORPUS if r[2] == lang_code and r[1] == lbl_val]
+            n = len(subset)
+            n_te = max(1, round(n * 0.2)) if n >= 3 else 0
+            n_va = max(1, round(n * 0.2)) if (n - n_te) >= 2 else 0
+            n_tr = n - n_va - n_te
+            for t, _y, _lg, cats, inds in subset[:n_tr]:
+                for _ in range(6):
+                    texts.append(t)
+                    cat_labels.append([c for c in cats if c in SRS_CATEGORIES])
+                    ind_texts.append(t)
+                    ind_labels.append([i for i in inds if i in SRS_INDICATORS])
 
     # Train/test split on combined multi-label dataset
     X_cat = _preprocess_texts(texts)
@@ -880,6 +1001,7 @@ def main() -> None:
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--text-only", action="store_true", help="Retrain text/multilingual models while preserving existing URL benchmarks")
+    parser.add_argument("--indic-only", action="store_true", help="Retrain SMS/Indic/Multilabel models while preserving DIFrauD & URL benchmarks")
     args = parser.parse_args()
 
     t_start = time.time()
@@ -890,11 +1012,17 @@ def main() -> None:
         "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "models": {},
     }
-    report["models"]["difraud_phishing"] = train_difraud_benchmark("phishing", balanced=False)
-    report["models"]["difraud_job_scams"] = train_difraud_benchmark("job_scams", balanced=True)
-    report["models"]["sms_multilingual"] = train_sms_multilingual()
+    sms_ds = _load_sms_multilingual_splits()
+    if args.indic_only and "difraud_phishing" in existing_report.get("models", {}) and "difraud_job_scams" in existing_report.get("models", {}):
+        report["models"]["difraud_phishing"] = existing_report["models"]["difraud_phishing"]
+        report["models"]["difraud_job_scams"] = existing_report["models"]["difraud_job_scams"]
+    else:
+        report["models"]["difraud_phishing"] = train_difraud_benchmark("phishing", balanced=False)
+        report["models"]["difraud_job_scams"] = train_difraud_benchmark("job_scams", balanced=True)
+    report["models"]["sms_multilingual"] = train_sms_multilingual(sms_ds)
+    report["models"]["indic_multilingual"] = train_indic_multilingual(sms_ds)
     report["models"]["multilabel"] = train_multilabel_category_and_indicators()
-    if args.text_only and "phishing_url" in existing_report.get("models", {}):
+    if (args.text_only or args.indic_only) and "phishing_url" in existing_report.get("models", {}):
         report["models"]["phishing_url"] = existing_report["models"]["phishing_url"]
     else:
         report["models"]["phishing_url"] = train_url_models()

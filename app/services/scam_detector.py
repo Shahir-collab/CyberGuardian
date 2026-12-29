@@ -22,6 +22,7 @@ def _get_models() -> dict[str, Any]:
         return _MODELS
     files = {
         "sms": "sms_multilingual_clf.joblib",
+        "indic": "indic_multilingual_clf.joblib",
         "phishing": "phishing_clf.joblib",
         "job_scams": "job_scams_clf.joblib",
         "categories": "category_multilabel_clf.joblib",
@@ -34,10 +35,39 @@ def _get_models() -> dict[str, Any]:
     return _MODELS
 
 
+INDIC_ROUTED_LANG_CODES = {
+    "hi", "hinglish",
+    "ml", "ml_en",
+    "bn", "bn_en",
+    "ta", "ta_en",
+    "kn", "kn_en",
+    "te", "te_en",
+    "mr", "mr_en",
+}
+
+INDIC_SCRIPT_NAMES = {"Bengali", "Devanagari", "Malayalam", "Tamil", "Kannada", "Telugu"}
+
+INDIC_JOB_KEYWORDS = (
+    "job", "work", "salary", "hiring", "resume", "apply", "earn", "position",
+    "চাকরি", "বেতন", "কাজ", "नौकरी", "वेतन", "काम", "வேலை", "சம்பளம்",
+    "ജോലി", "ശമ്പളം", "ಕೆಲಸ", "ಸಂಬಳ", "ఉద్యోగం", "జీతం", "नोकरी",
+)
+
+
 URL_IN_TEXT_RE = re.compile(r"(?:https?://|www\.)[^\s<>\"']+", re.IGNORECASE)
-NEGATION_PREFIX_RE = re.compile(r"\b(?:never|do\s+not|don'?t|avoid|stop)\s+(?:ever\s+)?$", re.IGNORECASE)
+NEGATION_PREFIX_RE = re.compile(
+    r"(?:\b(?:never|do\s+not|don'?t|avoid|stop|mat)\s+(?:ever\s+)?$|কখনো\s*$|কখনও\s*$|कभी\s*(?:भी\s*)?$|कधीही\s*$|ஒருபோதும்\s*$|ಎಂದಿಗೂ\s*$|ఎప్పుడూ\s*$|ഒരിക്കലും\s*$)",
+    re.IGNORECASE,
+)
 INDIC_NEGATION_SUFFIX_RE = re.compile(
-    r"(?:രുത്|പങ്കിടരുത്|നൽകരുത്|അയക്കരുത്|അയയ്ക്കരുത്|പറയരുത്|ക്ലിക്ക്\s*ചെയ്യരുത്|parayaruthu|share\s*cheyyaruthu|mat\s+share|nahi\s+batana)\b",
+    r"(?:രുത്|പങ്കിടരുത്|നൽകരുത്|അയക്കരുത്|അയയ്ക്കരുത്|പറയരുത്|ക്ലിക്ക്\s*ചെയ്യരുത്|"
+    r"শেয়ার\s*করবেন\s*না|দেবেন\s*না|বলবেন\s*না|ক্লিক\s*করবেন\s*না|জানাবেন\s*না|পাঠাবেন\s*না|চায়\s*না|"
+    r"साझा\s*न\s*करें|मत\s*बताएं|मत\s*दें|शेयर\s*न\s*करें|क्लिक\s*न\s*करें|नहीं\s*मांगता|"
+    r"शेअर\s*करू\s*नका|देऊ\s*नका|सांगू\s*नका|क्लिक\s*करू\s*नका|मागत\s*नाही|"
+    r"பகிர\s*வேண்டாம்|பகிராதீர்கள்|கொடுக்க\s*வேண்டாம்|கொடுக்காதீர்கள்|சொல்லாதீர்கள்|கிளிக்\s*செய்யாதீர்கள்|கேட்காது|"
+    r"ಹಂಚಿಕೊಳ್ಳಬೇಡಿ|ಕೊಡಬೇಡಿ|ಹೇಳಬೇಡಿ|ಕ್ಲಿಕ್\s*ಮಾಡಬೇಡಿ|ಕೇಳುವುದಿಲ್ಲ|"
+    r"పంచుకోవద్దు|ఇవ్వవద్దు|ఇవ్వకండి|చెప్పకండి|చెప్పవద్దు|క్లిక్\s*చేయవద్దు|అడగదు|"
+    r"parayaruthu|share\s*cheyyaruthu|mat\s+share|nahi\s+batana|share\s*korben\s*na|deben\s*na|karu\s*naka|pannatheenga|madabedi|cheyyakandi)(?:$|[\s.,!?;:|।])",
     re.IGNORECASE,
 )
 
@@ -86,11 +116,55 @@ EXPLAINABLE_PHRASE_RULES: list[tuple[str, str, int, str, str]] = [
     ("banking_fraud", "fear", 24, r"(?:account|kyc|card|upi).{0,45}(?:block\s*aakum|freeze\s*aakum|nirthi\s*vekkum|suspend\s*aakum|mudangum)", "Manglish account suspension threat"),
     ("police_impersonation", "arrest_threats", 34, r"(?:ഡിജിറ്റൽ\s*അറസ്റ്റ്|അറസ്റ്റ്\s*വാറന്റ്|സൈബർ\s*പോലീസ്|സിബിഐ|കസ്റ്റംസ്).{0,60}(?:പണം|അയയ്ക്കുക|നൽകുക|കേസ്|അറസ്റ്റ്)", "Malayalam fake arrest or police intimidation"),
     ("qr_code_scam", "financial_pressure", 30, r"(?:QR|ക്യുആർ).{0,45}(?:സ്കാൻ\s*ചെയ്ത്|പണം\s*ലഭിക്കാൻ|റീഫണ്ട്|സമ്മാനം|panam\s*kittan)", "Malayalam QR-code 'receive money' trap"),
+    # Bengali & Banglish (Bengali-English) Scam Rules
+    ("banking_fraud", "fear", 26, r"(?:ব্যাংক\s*অ্যাকাউন্ট|অ্যাকাউন্ট|কেওয়াইসি|KYC|কার্ড|এটিএম).{0,65}(?:বন্ধ\s*(?:হয়ে\s*যাবে|করা\s*হবে|হবে)|স্থায়ীভাবে\s*বন্ধ|সাসপেন্ড|ব্লক|স্থগিত)", "Bengali account or KYC suspension threat"),
+    ("banking_fraud", "urgency", 20, r"(?:জরুরি\s*সতর্কবার্তা|জরুরি|এখনই|অবিলম্বে|২৪\s*ঘণ্টার\s*মধ্যে|24\s*ঘণ্টার\s*মধ্যে|শেষ\s*সতর্কতা|ekhoni|joruri)", "Bengali / Banglish urgency pressure"),
+    ("banking_fraud", "phishing", 22, r"(?:KYC|কেওয়াইসি|অ্যাকাউন্ট).{0,50}(?:আপডেট\s*করুন|আপডেট|যাচাই\s*করুন|ভেরিফাই|সম্পূর্ণ\s*করুন|update\s*korun)", "Bengali / Banglish KYC update demand"),
+    ("phishing", "urgency", 24, r"(?:এখনই\s*)?(?:লিংকে\s*ক্লিক\s*করুন|ক্লিক\s*করুন|লিংক\s*খুলুন|link\s*click\s*korun)", "Bengali / Banglish suspicious link click bait"),
+    ("banking_fraud", "confidential_data_requests", 30, r"(?:OTP|ওটিপি|PIN|পিন|পাসওয়ার্ড|password|CVV|সিভিভি|আধার|প্যান).{0,55}(?:দিন|শেয়ার\s*করুন|পাঠান|লিখুন|জানান|প্রদান\s*করুন|din|pathan|share\s*korun)", "Bengali / Banglish OTP, PIN, or password request"),
+    ("banking_fraud", "confidential_data_requests", 30, r"(?:দিন|পাঠান|শেয়ার\s*করুন|দাখিল\s*করুন).{0,45}(?:OTP|ওটিপি|PIN|পিন|পাসওয়ার্ড|password|CVV)", "Bengali credential harvesting request"),
+    ("job_fraud", "advance_payments", 26, r"(?:চাকরি|পার্ট\s*টাইম|ঘরে\s*বসে\s*আয়).{0,60}(?:রেজিস্ট্রেশন\s*ফি|জমা\s*দিন|টাকা\s*পাঠান|UPI)", "Bengali job registration fee scam"),
+    ("police_impersonation", "arrest_threats", 34, r"(?:ডিজিটাল\s*অ্যারেস্ট|গ্রেপ্তার|সিবিআই|CBI|সাইবার\s*পুলিশ|কাস্টমস).{0,65}(?:টাকা|জরিমানা|পাঠান|মামলা|ওয়ারেন্ট)", "Bengali fake arrest or authority intimidation"),
+    # Hindi / Marathi (Devanagari) & Hinglish Scam Rules
+    ("banking_fraud", "fear", 26, r"(?:बैंक\s*खाता|बँक\s*अकाऊंट|खाता|खाते|अकाउंट|अकाऊंट|केवाईसी|KYC|एटीएम|कार्ड).{0,65}(?:बंद\s*(?:हो\s*जाएगा|होणार|कर\s*दिया|होईल|केले)|ब्लॉक|सस्पेंड|निलंबित|फ्रीज|band\s*ho\s*jayega|band\s*keel|block\s*hoil)", "Hindi / Marathi account or KYC suspension threat"),
+    ("banking_fraud", "urgency", 20, r"(?:तुरंत|अंतिम\s*चेतावनी|आवश्यक\s*सूचना|तातडीची\s*सूचना|तातडीने|अर्जंट|24\s*घंटे|२४\s*तासांत|abhi|turant|tatkal)", "Hindi / Marathi urgency pressure"),
+    ("banking_fraud", "phishing", 22, r"(?:KYC|केवाईसी|खाता|खाते|अकाउंट|अकाऊंट).{0,55}(?:अपडेट\s*(?:करें|करा|साठी)?|वेरीफाई|पडताळणी|लिंक\s*(?:पर|वर)\s*क्लिक|update\s*kare|update\s*kara)", "Hindi / Marathi KYC update demand"),
+    ("banking_fraud", "confidential_data_requests", 30, r"(?:OTP|ओटीपी|PIN|पिन|पासवर्ड|password|CVV).{0,55}(?:बताएं|दें|भेजें|भेजो|शेयर\s*करें|दर्ज\s*करें|पाठवा|द्या|शेअर\s*करा|batao|bhejo|pathva|dya)", "Hindi / Marathi OTP, PIN, or password request"),
+    ("job_fraud", "advance_payments", 26, r"(?:नौकरी|पार्ट\s*टाइम|घर\s*बैठे|नोकरी|घरबसल्या).{0,60}(?:रजिस्ट्रेशन\s*फीस|नोंदणी\s*शुल्क|जमा\s*करें|पैसे\s*पाठवा)", "Hindi / Marathi job fee scam"),
+    ("police_impersonation", "arrest_threats", 34, r"(?:डिजिटल\s*अरेस्ट|गिरफ्तारी|सीबीआई|सायबर\s*पोलिस|कस्टम्स).{0,65}(?:पैसा|रुपये|भेजें|केस|अटक)", "Hindi / Marathi digital arrest or police threat"),
+    # Tamil & Tanglish Scam Rules
+    ("banking_fraud", "fear", 26, r"(?:வங்கி\s*கணக்கு|கணக்கு|அக்கவுண்ட்|KYC|கேஒய்சி|கார்டு).{0,65}(?:முடக்கப்படும்|நிறுத்தப்படும்|தடை\s*செய்யப்படும்|ப்ளாக்\s*ஆகும்|பிளாக்\s*ஆகும்|block\s*aagum|mudakkappadum)", "Tamil account or KYC suspension threat"),
+    ("banking_fraud", "urgency", 20, r"(?:உடனடியாக|உடனே|அவசர\s*அறிவிப்பு|அர்ஜென்ட்|24\s*மணி\s*நேரத்தில்|இப்போதே|udanadiyaga)", "Tamil urgency pressure"),
+    ("banking_fraud", "confidential_data_requests", 30, r"(?:OTP|ஓடிபி|PIN|பின்|கடவுச்சொல்|பாஸ்வேர்ட்|CVV).{0,55}(?:பகிரவும்|அனுப்பவும்|அனுப்புங்க|கொடுக்கவும்|கொடுங்க|உள்ளிடுக|anuppavum|kudukka|share\s*pannunga)", "Tamil OTP, PIN, or password request"),
+    ("banking_fraud", "phishing", 22, r"(?:KYC|கேஒய்சி|லிங்கை\s*கிளிக்|புதுப்பிக்கவும்|அப்டேட்).{0,50}(?:கிளிக்\s*செய்யவும்|சரிபார்க்கவும்|புதுப்பிக்க|அப்டேட்|update\s*pannunga)", "Tamil KYC update or suspicious link click"),
+    ("loan_fraud", "advance_payments", 26, r"(?:கடன்|லோன்).{0,65}(?:செயலாக்கக்\s*கட்டணம்|கட்டணம்|UPI\s*மூலம்\s*அனுப்பவும்|அனுப்பவும்)", "Tamil loan advance-fee scam"),
+    # Kannada & Kanglish Scam Rules
+    ("banking_fraud", "fear", 26, r"(?:ಬ್ಯಾಂಕ್\s*ಖಾತೆ|ಖಾತೆ|KYC|ಕಾರ್ಡ್).{0,65}(?:ಸ್ಥಗಿತಗೊಳಿಸಲಾಗುವುದು|ಬ್ಲಾಕ್\s*ಆಗುತ್ತದೆ|ನಿರ್ಬಂಧಿಸಲಾಗುವುದು|block\s*agutte)", "Kannada account or KYC suspension threat"),
+    ("banking_fraud", "urgency", 20, r"(?:ತಕ್ಷಣ|ತುರ್ತು\s*ಸೂಚನೆ|24\s*ಗಂಟೆಗಳಲ್ಲಿ|ಈಗಲೇ|takshana)", "Kannada urgency pressure"),
+    ("banking_fraud", "confidential_data_requests", 30, r"(?:OTP|PIN|ಪಾಸ್‌?ವರ್ಡ್|CVV).{0,55}(?:ಕಳುಹಿಸಿ|ಹಂಚಿಕೊಳ್ಳಿ|ನೀಡಿ|ನಮೂದಿಸಿ|kaluhisi|kodi|share\s*madi)", "Kannada OTP, PIN, or password request"),
+    ("banking_fraud", "phishing", 22, r"(?:KYC|ಲಿಂಕ್\s*ಕ್ಲಿಕ್).{0,50}(?:ಅಪ್‌?ಡೇಟ್|ಪರಿಶೀಲಿಸಿ|ಕ್ಲಿಕ್\s*ಮಾಡಿ|update\s*madi)", "Kannada KYC update or suspicious link click"),
+    # Telugu & Tenglish Scam Rules
+    ("banking_fraud", "fear", 26, r"(?:బ్యాంకు\s*ఖాతా|ఖాతా|KYC|కార్డు).{0,65}(?:నిలిపివేయబడుతుంది|బ్లాక్\s*అవుతుంది|రద్దు\s*చేయబడుతుంది|block\s*avutundi)", "Telugu account or KYC suspension threat"),
+    ("banking_fraud", "urgency", 20, r"(?:వెంటనే|అత్యవసర\s*సూచన|24\s*గంటల్లో|ఇప్పుడే|ventane)", "Telugu urgency pressure"),
+    ("banking_fraud", "confidential_data_requests", 30, r"(?:OTP|PIN|పాస్‌?వర్డ్|CVV).{0,55}(?:పంపండి|షేర్\s*చేయండి|ఇవ్వండి|నమోదు\s*చేయండి|pampandi|ivvandi|share\s*cheyandi)", "Telugu OTP, PIN, or password request"),
+    ("banking_fraud", "phishing", 22, r"(?:KYC|లింక్‌?\s*పై\s*క్లిక్).{0,50}(?:అప్‌?డేట్|నిర్ధారించండి|క్లిక్\s*చేయండి|update\s*cheyandi)", "Telugu KYC update or suspicious link click"),
 ]
 
 # Legitimate informational government/bank advisories (SRS 3.4: never assume every mention of govt agency is fraud)
 BENIGN_OFFICIAL_ADVISORY_RE = re.compile(
-    r"(?:\b(?:never share (?:your )?(?:otp|pin|cvv)|do not share otp|rbi kehta hai|official portal|gov\.in|org\.in|visit your nearest branch|aarodum parayaruthu|share cheyyaruthu|1930 vilikkuka)\b|പങ്കിടരുത്|നൽകരുത്|അയയ്ക്കരുത്|1930-ൽ\s*വിളിക്കുക|ഔദ്യോഗിക\s*വെബ്സൈറ്റ്)",
+    r"(?:\b(?:never share (?:your )?(?:otp|pin|cvv)|do not share otp|rbi kehta hai|official portal|gov\.in|org\.in|visit your nearest branch|aarodum parayaruthu|share cheyyaruthu|1930 vilikkuka|1930 te call|1930 par call|1930 la call)\b|"
+    r"പങ്കിടരുത്|നൽകരുത്|അയയ്ക്കരുത്|1930-ൽ\s*വിളിക്കുക|ഔദ്യോഗിക\s*വെബ്സൈറ്റ്|"
+    r"শেয়ার\s*করবেন\s*না|দেবেন\s*না|কখনো\s*OTP\s*চায়\s*না|নিকটস্থ\s*শাখায়|অফিশিয়াল\s*অ্যাপ|"
+    r"साझा\s*न\s*करें|मत\s*बताएं|कभी\s*भी\s*OTP\s*नहीं|निकटतम\s*शाखा|"
+    r"शेअर\s*करू\s*नका|कधीही\s*OTP\s*मागत\s*नाही|जवळच्या\s*शाखेत|"
+    r"பகிர\s*வேண்டாம்|பகிராதீர்கள்|ஒருபோதும்\s*OTP|அருகிலுள்ள\s*கிளை|"
+    r"ಹಂಚಿಕೊಳ್ಳಬೇಡಿ|ಕೊಡಬೇಡಿ|ಎಂದಿಗೂ\s*OTP|ಹತ್ತಿರದ\s*ಶಾಖೆ|"
+    r"పంచుకోవద్దు|ఇవ్వకండి|ఎప్పుడూ\s*OTP|సమీప\s*బ్రాంచ్)",
+    re.IGNORECASE,
+)
+
+BENIGN_BALANCE_ALERT_RE = re.compile(
+    r"(?:\b(?:available balance|credited with|debited by)\b|জমা\s*হয়েছে|বর্তমান\s*ব্যালেন্স|उपलब्ध\s*शेष|ബാലൻസ്)",
     re.IGNORECASE,
 )
 
@@ -256,11 +330,12 @@ def analyze_text(
     max_url_risk = max((u["risk_score"] for u in url_results), default=0)
     has_malicious_url = any(u["is_malicious"] for u in url_results)
 
-    # 6. ML Ensemble Inference (SMS/Multilingual + Phishing + Job + Multi-label Categories & Indicators)
+    # 6. ML Ensemble Inference (SMS/Multilingual + Indic + Phishing + Job + Multi-label Categories & Indicators)
     models = _get_models()
-    sms_prob = phishing_prob = job_prob = 0.0
+    sms_prob = indic_prob = phishing_prob = job_prob = 0.0
     ml_cats: list[str] = []
     ml_inds: list[str] = []
+    vocab_hits = 0
 
     # Space-relaxed OCR fallback if OCR glued words together without spaces
     compact_deobf = deobf.lower()
@@ -284,11 +359,26 @@ def analyze_text(
     else:
         deobf_for_ml = deobf
 
+    lang_code = lang_info.get("code", "en")
+    scripts_present = set(lang_info.get("scripts", []))
+    use_indic_model = (
+        lang_code in INDIC_ROUTED_LANG_CODES
+        or bool(scripts_present & INDIC_SCRIPT_NAMES)
+    )
+
     if "sms" in models:
-        sms_prob = float(models["sms"]["pipeline"].predict_proba([deobf_for_ml])[0, 1])
+        sms_pipe = models["sms"]["pipeline"]
+        sms_prob = float(sms_pipe.predict_proba([deobf_for_ml])[0, 1])
+        if hasattr(sms_pipe, "named_steps") and "tfidf" in sms_pipe.named_steps:
+            vocab_hits += int(sms_pipe.named_steps["tfidf"].transform([deobf_for_ml]).nnz)
+    if "indic" in models and use_indic_model:
+        indic_pipe = models["indic"]["pipeline"]
+        indic_prob = float(indic_pipe.predict_proba([deobf_for_ml])[0, 1])
+        if hasattr(indic_pipe, "named_steps") and "tfidf" in indic_pipe.named_steps:
+            vocab_hits += int(indic_pipe.named_steps["tfidf"].transform([deobf_for_ml]).nnz)
     if "phishing" in models:
         phishing_prob = float(models["phishing"]["pipeline"].predict_proba([deobf_for_ml])[0, 1])
-    if "job_scams" in models and any(w in deobf_for_ml.lower() for w in ("job", "work", "salary", "hiring", "resume", "apply", "earn", "position")):
+    if "job_scams" in models and any(w in deobf_for_ml.lower() for w in INDIC_JOB_KEYWORDS):
         job_prob = float(models["job_scams"]["pipeline"].predict_proba([deobf_for_ml])[0, 1])
     if "categories" in models:
         cat_probs = models["categories"]["pipeline"].predict_proba([deobf_for_ml])[0]
@@ -303,17 +393,24 @@ def analyze_text(
             ind for ind, p in zip(models["indicators"]["classes"], ind_probs) if float(p) >= ind_thresh
         ]
 
-    # Combine probabilities carefully (avoid phishing model false positives on short casual chats)
+    # Combine probabilities carefully (avoid email-phishing false positives on URL-less routine SMS/banking notifications)
     word_count = len(deobf_for_ml.split())
-    if word_count >= 12 or found_urls:
-        top_ml_prob = max(sms_prob, phishing_prob * 0.92, job_prob * 0.9)
+    has_native_indic = bool(scripts_present & INDIC_SCRIPT_NAMES)
+    if use_indic_model and "indic" in models:
+        # Dedicated Indic model is calibrated specifically for native Indic & Romanized regional scripts
+        indic_blend = (0.78 * indic_prob + 0.22 * sms_prob) if has_native_indic else (0.55 * indic_prob + 0.45 * sms_prob)
+        phish_term = phishing_prob * 0.90 if (found_urls or word_count >= 25) else 0.0
+        top_ml_prob = max(indic_blend, indic_prob * 0.92, phish_term, job_prob * 0.88)
+    elif found_urls or word_count >= 25:
+        top_ml_prob = max(sms_prob, phishing_prob * 0.90, job_prob * 0.90)
     else:
         top_ml_prob = max(sms_prob, job_prob * 0.85)
 
-    # 7. Check for benign informational official advisory (SRS 3.4 nuance)
+    # 7. Check for benign informational official advisory or URL-less balance statement (SRS 3.4 nuance)
     has_official_advisory_cue = bool(BENIGN_OFFICIAL_ADVISORY_RE.search(deobf_for_ml))
+    has_url_less_balance_cue = bool(BENIGN_BALANCE_ALERT_RE.search(deobf_for_ml)) and not found_urls
     coercive_rule_score = rule_score
-    if has_official_advisory_cue and coercive_rule_score == 0 and not has_malicious_url and not screen_share_or_apk_warning:
+    if (has_official_advisory_cue or has_url_less_balance_cue) and coercive_rule_score == 0 and not has_malicious_url and not screen_share_or_apk_warning:
         top_ml_prob = min(top_ml_prob, 0.25)
         ml_cats = []
         ml_inds = []
@@ -363,6 +460,9 @@ def analyze_text(
     if screen_share_or_apk_warning:
         all_indicators.append("screen_sharing_or_unknown_apk")
 
+    unsupported_lang = not lang_info.get("supported", True)
+    low_vocab_coverage = (vocab_hits <= 1) and (coercive_rule_score == 0) and (not has_malicious_url) and (len(raw) >= 12)
+
     confidence = round(
         float(
             min(0.99, max(top_ml_prob, combined_score / 100.0))
@@ -371,9 +471,17 @@ def analyze_text(
         ),
         4,
     )
-    # SRS 16.3: Low-confidence / borderline cases go to human review
-    needs_human_review = (0.38 <= confidence <= 0.66) or (
-        is_scam and top_ml_prob < 0.35 and coercive_rule_score < 45
+    if unsupported_lang and not is_scam and coercive_rule_score == 0 and not has_malicious_url:
+        confidence = min(confidence, 0.42)
+    elif low_vocab_coverage and not is_scam:
+        confidence = min(confidence, 0.55)
+
+    # SRS 16.3: Low-confidence, unsupported script/OOV, or borderline cases go to human review
+    needs_human_review = (
+        (0.38 <= confidence <= 0.66)
+        or (is_scam and top_ml_prob < 0.35 and coercive_rule_score < 45)
+        or (unsupported_lang and not is_scam)
+        or (low_vocab_coverage and not is_scam)
     )
 
     primary_category = all_categories[0] if all_categories else "legitimate"
@@ -400,6 +508,11 @@ def analyze_text(
             f"Moderate risk ({combined_score}/100). "
             + ("Observed cues: " + "; ".join(reasons) + ". " if reasons else "")
             + "Verify directly through official channels before taking any action."
+        )
+    elif unsupported_lang:
+        explanation = (
+            f"Unsupported or outside-coverage script ({lang_info.get('name', 'Unknown')}): automated confidence is capped and flagged for human review. "
+            "Do not treat this message as safe without independent verification."
         )
     else:
         if any(w in deobf.lower() for w in ("rbi", "income tax", "police", "bank", "customs")):
@@ -482,6 +595,7 @@ def analyze_text(
         },
         "ml_scores": {
             "sms_multilingual_prob": round(sms_prob, 4),
+            "indic_multilingual_prob": round(indic_prob, 4),
             "phishing_prob": round(phishing_prob, 4),
             "job_scam_prob": round(job_prob, 4),
         },

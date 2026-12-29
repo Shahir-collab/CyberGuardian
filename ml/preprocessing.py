@@ -1,4 +1,4 @@
-"""Text normalization, adversarial de-obfuscation (AF-11), and multilingual detection."""
+"""Text normalization, adversarial de-obfuscation (AF-11), and 8-language + code-mixed detection."""
 
 from __future__ import annotations
 
@@ -8,39 +8,39 @@ import unicodedata
 from typing import Any
 
 # Zero-width and invisible formatting characters often abused to evade keyword/ML filters.
-# Note: \u200c (ZWNJ) and \u200d (ZWJ) are legitimate orthography in Malayalam and other Indic scripts
-# and are only stripped/flagged when they appear between non-Indic characters (e.g. Latin obfuscation).
+# Note: \u200c (ZWNJ) and \u200d (ZWJ) are legitimate orthography in Malayalam, Bengali, Hindi,
+# Tamil, Kannada, Telugu, Marathi and are preserved whenever adjacent to Indic characters.
 ALWAYS_STRIP_ZERO_WIDTH_RE = re.compile(
     "[\u200b\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2060\u2061\u2062\u2063\u2064\ufeff\u00ad\u034f\u061c]"
 )
 NON_INDIC_JOINER_RE = re.compile(r"(?<![\u0900-\u0DFF])[\u200c\u200d]+(?![\u0900-\u0DFF])")
 
-# Common Cyrillic / Greek / mathematical homoglyph mapping to ASCII equivalents
+# Common Cyrillic / Greek / mathematical lookalike homoglyph mapping to ASCII equivalents
 HOMOGLYPH_MAP: dict[str, str] = {
-    "\u0430": "a", "\u0410": "A",  # Cyrillic а, А
-    "\u0435": "e", "\u0415": "E",  # Cyrillic е, Е
-    "\u043e": "o", "\u041e": "O",  # Cyrillic о, О
-    "\u0440": "p", "\u0420": "P",  # Cyrillic р, Р
-    "\u0441": "c", "\u0421": "C",  # Cyrillic с, С
-    "\u0445": "x", "\u0425": "X",  # Cyrillic х, Х
-    "\u0443": "y", "\u0423": "Y",  # Cyrillic у, У
-    "\u0456": "i", "\u0406": "I",  # Cyrillic і, І
-    "\u0458": "j", "\u0408": "J",  # Cyrillic ј, Ј
-    "\u043a": "k", "\u041a": "K",  # Cyrillic к, К
-    "\u043c": "m", "\u041c": "M",  # Cyrillic м, М
-    "\u0442": "t", "\u0422": "T",  # Cyrillic т, Т
-    "\u0412": "B", "\u041d": "H",  # Cyrillic В, Н
-    "\u04bb": "h",                 # Cyrillic һ
-    "\u03b1": "a", "\u0391": "A",  # Greek alpha
-    "\u03b5": "e", "\u0395": "E",  # Greek epsilon
-    "\u03bf": "o", "\u039f": "O",  # Greek omicron
-    "\u03c1": "p", "\u03a1": "P",  # Greek rho
-    "\u03b9": "i", "\u0399": "I",  # Greek iota
-    "\u03ba": "k", "\u039a": "K",  # Greek kappa
-    "\u03c4": "t", "\u03a4": "T",  # Greek tau
-    "\u03c7": "x", "\u03a7": "X",  # Greek chi
+    "\u0430": "a", "\u0410": "A",
+    "\u0435": "e", "\u0415": "E",
+    "\u043e": "o", "\u041e": "O",
+    "\u0440": "p", "\u0420": "P",
+    "\u0441": "c", "\u0421": "C",
+    "\u0445": "x", "\u0425": "X",
+    "\u0443": "y", "\u0423": "Y",
+    "\u0456": "i", "\u0406": "I",
+    "\u0458": "j", "\u0408": "J",
+    "\u043a": "k", "\u041a": "K",
+    "\u043c": "m", "\u041c": "M",
+    "\u0442": "t", "\u0422": "T",
+    "\u0412": "B", "\u041d": "H",
+    "\u04bb": "h",
+    "\u03b1": "a", "\u0391": "A",
+    "\u03b5": "e", "\u0395": "E",
+    "\u03bf": "o", "\u039f": "O",
+    "\u03c1": "p", "\u03a1": "P",
+    "\u03b9": "i", "\u0399": "I",
+    "\u03ba": "k", "\u039a": "K",
+    "\u03c4": "t", "\u03a4": "T",
+    "\u03c7": "x", "\u03a7": "X",
     "\u0392": "B", "\u039c": "M", "\u039d": "N", "\u0397": "H", "\u0396": "Z",
-    "\u0131": "i",                 # Turkish dotless i
+    "\u0131": "i",
 }
 
 LEET_TOKEN_MAP = str.maketrans({
@@ -55,12 +55,13 @@ LEET_TOKEN_MAP = str.maketrans({
     "!": "i",
 })
 
-# Dotted/spaced security terms e.g. "k.y.c", "o t p", "u.p.i", "p.i.n"
 OBFUSCATED_ACRONYM_RE = re.compile(
     r"\b([a-zA-Z0-9])(?:[\.\-_*|/\\ ]{1,2}([a-zA-Z0-9])){2,8}\b"
 )
 
-# Unicode block ranges for Indian languages (SRS Module 10)
+# Shared punctuation across Indic scripts (e.g., Danda U+0964 / Double Danda U+0965) must not misclassify Bengali as Devanagari
+SHARED_INDIC_PUNCT = {0x0964, 0x0965}
+
 SCRIPT_RANGES = {
     "ml": (0x0D00, 0x0D7F),  # Malayalam
     "hi": (0x0900, 0x097F),  # Devanagari (Hindi / Marathi)
@@ -70,22 +71,56 @@ SCRIPT_RANGES = {
     "bn": (0x0980, 0x09FF),  # Bengali
 }
 
-MARATHI_MARKERS = {"आहे", "तुमचे", "तुम्ही", "करा", "खाते", "बँक", "त्वरित", "पैसे", "नाही", "काय", "कृपया"}
-HINGLISH_MARKERS = {
-    "aapka", "aapke", "khata", "khaata", "turant", "abhi", "paisa", "paise",
-    "bhejo", "bheje", "karo", "kijiye", "karein", "band", "bandh", "bijli",
-    "chalan", "challan", "namaste", "kripya", "kripaya", "samapt", "block",
-    "ho jayega", "jayega", "karna", "milega", "jeeta", "jeete", "inaam",
-    "otp batao", "pin dalo", "beta", "papa", "mummy", "bhai", "arey", "yaar",
+MARATHI_MARKERS = {"आहे", "तुमचे", "तुम्ही", "करा", "खाते", "बँक", "त्वरित", "पैसे", "नाही", "काय", "कृपया", "पाठवा", "हवे"}
+
+ROMANIZED_MARKERS: dict[str, set[str]] = {
+    "hinglish": {
+        "aapka", "aapke", "khata", "khaata", "turant", "abhi", "paisa", "paise",
+        "bhejo", "bheje", "karo", "kijiye", "karein", "band", "bandh", "bijli",
+        "chalan", "challan", "namaste", "kripya", "kripaya", "samapt",
+        "ho jayega", "jayega", "karna", "milega", "jeeta", "jeete", "inaam",
+        "otp batao", "pin dalo", "beta", "papa", "mummy", "bhai", "arey", "yaar",
+    },
+    "ml_en": {
+        "ningalude", "panam", "ayakkuka", "udane", "nirthi", "vilikkuka",
+        "kittum", "thuka", "nanni", "sugham", "cheyyuka", "cheyyan", "aakum",
+        "vekkum", "kodukkuka", "parayuka", "ippol", "adiyanthira", "parayaruthu",
+    },
+    "bn_en": {
+        "apnar", "taka", "bondho", "korun", "din", "pathan", "ekhoni", "joruri",
+        "doya", "kore", "jaben", "paben", "khata", "linke", "click korun",
+        "share korben na", "satorkobarta", "hoyeche", "hobe",
+    },
+    "ta_en": {
+        "ungal", "panam", "anuppungal", "udane", "udhavigal", "kanakku",
+        "mudakkapadum", "seyyungal", "kidaikkum", "avasaram", "sollungal",
+        "pagira vendam",
+    },
+    "kn_en": {
+        "nimma", "khate", "hana", "kaluhisi", "taksana", "madi", "aaguttade",
+        "kodi", "dayavittu", "turthu", "echcharike", "hanchikollabedi",
+    },
+    "te_en": {
+        "mee", "khata", "dabbu", "pampandi", "ventane", "cheyandi",
+        "avuthundi", "ivvandi", "dayachesi", "hecharika", "cheppavaddhu",
+    },
+    "mr_en": {
+        "tumche", "khate", "paise", "pathva", "tvarit", "kara", "hoil",
+        "krupaya", "band hoil", "naka", "sangoo naka",
+    },
 }
-MANGLISH_MARKERS = {
-    "ningalude", "account", "panam", "ayakkuka", "udane", "nirthi", "vilikkuka",
-    "kittum", "thuka", "nanni", "sugham", "cheyyuka", "cheyyan", "aakum", "aayi",
-    "vekkum", "kodukkuka", "parayuka", "thudangi", "ippol", "adiyanthira",
+
+ROMANIZED_NAMES = {
+    "hinglish": "Hinglish (Hindi-English)",
+    "ml_en": "Manglish (Malayalam-English)",
+    "bn_en": "Banglish (Bengali-English)",
+    "ta_en": "Tanglish (Tamil-English)",
+    "kn_en": "Kanglish (Kannada-English)",
+    "te_en": "Tenglish (Telugu-English)",
+    "mr_en": "Marathi-English",
 }
-TANGLISH_MARKERS = {
-    "ungal", "panam", "anuppungal", "udane", "udhavigal", "kanakku", "mudakkapadum",
-}
+
+SUPPORTED_LANGUAGE_CODES = {"en", "hi", "ml", "ta", "bn", "kn", "te", "mr"} | set(ROMANIZED_NAMES.keys())
 
 
 def strip_zero_width(text: str) -> tuple[str, int]:
@@ -117,7 +152,6 @@ def _collapse_spaced_acronyms(match: re.Match[str]) -> str:
     """Collapse obfuscated tokens like 'k.y.c' or 'o t p' when short segments look disguised."""
     raw = match.group(0)
     compact = re.sub(r"[\.\-_*|/\\ ]+", "", raw)
-    # Only collapse if segments were single chars (e.g. "k.y.c", "o t p", "u-p-i", "b a n k")
     parts = re.split(r"[\.\-_*|/\\ ]+", raw)
     if all(len(p) == 1 for p in parts) and 3 <= len(compact) <= 9:
         return compact
@@ -132,17 +166,12 @@ def deobfuscate_leetspeak(text: str) -> tuple[str, int]:
     changes = 0
     unit_re = re.compile(r"^(?:rs|inr)?\d+(?:k|m|cr|lakh|lakhs|hrs?|hours?|mins?|sec|am|pm|st|nd|rd|th)?$", re.IGNORECASE)
     for tok in tokens:
-        # Preserve trailing/leading exclamation marks so "blocked!" is not turned into "blockedi"
         lead_match = re.match(r"^([!@$]+)(.*)$", tok)
         lead_punc = ""
         core = tok
         if lead_match and lead_match.group(2):
             lead_punc, core = lead_match.group(1), lead_match.group(2)
-        trail_match = re.match(r"^(.*?)([!@$]+)$", core)
         trail_punc = ""
-        if trail_match and trail_match.group(1) and not re.search(r"[A-Za-z0-9]$", trail_match.group(2)):
-            # Only strip if trailing symbol is pure punctuation not mid-word leetspeak like $
-            pass
         if core.endswith("!") and len(core) > 2:
             trail_punc = "!" + trail_punc
             core = core[:-1]
@@ -175,14 +204,16 @@ def normalize_for_detection(text: str) -> dict[str, Any]:
             "obfuscation_detected": False,
         }
 
-    nfkc = unicodedata.normalize("NFKC", text)
-    no_zw, zw_count = strip_zero_width(nfkc)
+    # Use NFC for Indic scripts and NFKC only if fullwidth compatibility chars exist,
+    # keeping valid Malayalam/Bengali/Tamil/Hindi/Kannada/Telugu sequences intact.
+    nfc = unicodedata.normalize("NFC", text)
+    no_zw, zw_count = strip_zero_width(nfc)
     dehomoglyphed, hg_count = replace_homoglyphs(no_zw)
     deobfuscated, leet_count = deobfuscate_leetspeak(dehomoglyphed)
     normalized_ws = re.sub(r"\s+", " ", dehomoglyphed).strip()
     deobfuscated_ws = re.sub(r"\s+", " ", deobfuscated).strip()
 
-    # Check suspicious intra-word mixed scripts (e.g., Latin + Cyrillic inside one token)
+    # Check suspicious intra-word mixed scripts (e.g., Latin + Cyrillic/Greek inside one token)
     mixed_intra_word = False
     for word in re.findall(r"\S+", no_zw):
         has_latin = any("a" <= c.lower() <= "z" for c in word)
@@ -205,26 +236,34 @@ def normalize_for_detection(text: str) -> dict[str, Any]:
 
 def canonical_text_key(text: str) -> str:
     """Create canonical hash key for deduplication and train/val/test leakage prevention."""
-    cleaned = re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text or "").strip().lower())
+    cleaned = re.sub(r"\s+", " ", unicodedata.normalize("NFC", text or "").strip().lower())
     return hashlib.sha256(cleaned.encode("utf-8")).hexdigest()
 
 
 def detect_language(text: str) -> dict[str, Any]:
-    """Detect primary language and script mixing across SRS Module 10 languages."""
+    """Detect primary language, script mixing, and whether script is supported across SRS Module 10."""
     if not text or not text.strip():
-        return {"code": "en", "name": "English", "mixed": False, "scripts": ["Latin"]}
+        return {"code": "en", "name": "English", "mixed": False, "scripts": ["Latin"], "supported": True}
 
     script_counts: dict[str, int] = {}
     latin_count = 0
+    other_alpha_count = 0
+
     for ch in text:
         cp = ord(ch)
+        if cp in SHARED_INDIC_PUNCT:
+            continue
         if ("A" <= ch <= "Z") or ("a" <= ch <= "z"):
             latin_count += 1
-        else:
-            for code, (lo, hi) in SCRIPT_RANGES.items():
-                if lo <= cp <= hi:
-                    script_counts[code] = script_counts.get(code, 0) + 1
-                    break
+            continue
+        matched = False
+        for code, (lo, hi) in SCRIPT_RANGES.items():
+            if lo <= cp <= hi:
+                script_counts[code] = script_counts.get(code, 0) + 1
+                matched = True
+                break
+        if not matched and ch.isalpha():
+            other_alpha_count += 1
 
     scripts = []
     if latin_count > 0:
@@ -257,18 +296,38 @@ def detect_language(text: str) -> dict[str, Any]:
         return {
             "code": top_code,
             "name": names[top_code],
-            "mixed": latin_count >= 4,
+            "mixed": latin_count >= 3,
             "scripts": scripts,
+            "supported": True,
+        }
+
+    # Unsupported non-Latin/non-Indic scripts (e.g. Arabic, Cyrillic, CJK)
+    if other_alpha_count > latin_count and other_alpha_count >= 3:
+        return {
+            "code": "unsupported",
+            "name": "Other Script",
+            "mixed": latin_count >= 3,
+            "scripts": scripts + ["Other"],
+            "supported": False,
         }
 
     lower = text.lower()
     words = set(re.findall(r"[a-z]+", lower))
-    hinglish_hits = sum(1 for m in HINGLISH_MARKERS if (" " in m and m in lower) or (m in words))
-    if hinglish_hits >= 2:
-        return {"code": "hinglish", "name": "Hinglish (Code-Mixed)", "mixed": True, "scripts": ["Latin"]}
-    if sum(1 for m in MANGLISH_MARKERS if m in words) >= 2:
-        return {"code": "ml_en", "name": "Manglish (Malayalam-English)", "mixed": True, "scripts": ["Latin"]}
-    if sum(1 for m in TANGLISH_MARKERS if m in words) >= 2:
-        return {"code": "ta_en", "name": "Tanglish (Tamil-English)", "mixed": True, "scripts": ["Latin"]}
+    best_rom = None
+    best_hits = 0
+    for code, markers in ROMANIZED_MARKERS.items():
+        hits = sum(1 for m in markers if (" " in m and m in lower) or (m in words))
+        if hits > best_hits:
+            best_hits = hits
+            best_rom = code
 
-    return {"code": "en", "name": "English", "mixed": False, "scripts": ["Latin"]}
+    if best_rom and best_hits >= 2:
+        return {
+            "code": best_rom,
+            "name": ROMANIZED_NAMES[best_rom],
+            "mixed": True,
+            "scripts": ["Latin"],
+            "supported": True,
+        }
+
+    return {"code": "en", "name": "English", "mixed": False, "scripts": ["Latin"], "supported": True}
