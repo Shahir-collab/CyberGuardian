@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# Secrets & runtime DB / uploads
+.env
+.secrets/
+*.db
+*.sqlite
+*.log
+uploads/
+
+# Android Gradle caches
+android/.gradle/
+android/app/build/
+android/local.properties
+
+# Large raw datasets & trained binary artifacts (reproducible via ml/train_models.py)
+data/
+models/*.joblib

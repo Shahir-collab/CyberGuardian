@@ -1,0 +1,49 @@
+body {
+  width: 360px;
+  margin: 0;
+  padding: 12px;
+  font-family: system-ui, -apple-system, sans-serif;
+  background: #0b1220;
+  color: #eef2ff;
+  font-size: 13px;
+}
+header h2 { margin: 0; font-size: 16px; }
+header small { color: #9fb0d0; }
+.card {
+  background: #152136;
+  border: 1px solid #253656;
+  border-radius: 10px;
+  padding: 10px;
+  margin-top: 10px;
+}
+textarea {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 6px 0;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid #253656;
+  background: #0f172a;
+  color: #fff;
+}
+.actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+button {
+  background: #2563eb;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  padding: 7px 12px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.danger-link {
+  background: #dc2626;
+  color: #fff;
+  text-decoration: none;
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-weight: 600;
+}
+.risk-High, .risk-Critical { border-color: #ef4444; background: rgba(239, 68, 68, 0.16); }
+.risk-Medium { border-color: #f59e0b; background: rgba(245, 158, 11, 0.15); }
+.risk-Low { border-color: #10b981; background: rgba(16, 185, 129, 0.14); }

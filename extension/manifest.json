@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "CyberGuardian AI — Phishing & Scam Guard",
+  "version": "2.1.0",
+  "description": "Permission-based phishing URL, deceptive login form, brand impersonation, and scam message detector. Never collects passwords, OTPs, or form contents.",
+  "permissions": [
+    "activeTab",
+    "storage",
+    "contextMenus"
+  ],
+  "host_permissions": [
+    "http://localhost:8000/*",
+    "http://127.0.0.1:8000/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "CyberGuardian AI"
+  }
+}

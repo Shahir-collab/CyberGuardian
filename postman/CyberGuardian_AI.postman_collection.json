@@ -1,0 +1,104 @@
+{
+  "info": {
+    "name": "CyberGuardian AI v2.1 API Collection",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Postman collection covering detection, OCR, URL, QR, emergency, reporting, community lookup, privacy, and RBAC admin APIs."
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8000" },
+    { "key": "token", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health Check",
+      "request": { "method": "GET", "url": "{{baseUrl}}/api/health" }
+    },
+    {
+      "name": "Analyze Text (Digital Arrest / Scam)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"text\": \"This is CBI Cyber Crime Officer. You are under digital arrest. Transfer Rs 50000 via UPI now.\"}"
+        },
+        "url": "{{baseUrl}}/api/analyze/text"
+      }
+    },
+    {
+      "name": "Analyze URL",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"url\": \"http://sbi-kyc-update-login.xyz/verify\"}"
+        },
+        "url": "{{baseUrl}}/api/analyze/url"
+      }
+    },
+    {
+      "name": "Analyze QR Payload (UPI)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"qr_payload\": \"upi://pay?pa=fraud@okaxis&pn=RefundClaim&am=5000&tn=ClaimRefund\"}"
+        },
+        "url": "{{baseUrl}}/api/analyze/qr-payload"
+      }
+    },
+    {
+      "name": "Check Before You Pay (AF-03)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"payee_upi\": \"fraud@okaxis\", \"receiving_money_via_qr_or_pin\": true, \"screen_sharing_active\": true}"
+        },
+        "url": "{{baseUrl}}/api/payments/check-before-you-pay"
+      }
+    },
+    {
+      "name": "I Have Been Scammed Checklist (AF-04)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"bank_code\": \"sbi\", \"fraud_type\": \"upi_fraud\"}"
+        },
+        "url": "{{baseUrl}}/api/emergency/scam-checklist"
+      }
+    },
+    {
+      "name": "Lookup Reported Identifier (AF-06)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/lookup?identifier_type=upi&value=fraud@okaxis"
+      }
+    },
+    {
+      "name": "Share-to-Check (AF-01)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"text\": \"Install AnyDesk and share OTP immediately\", \"source_app\": \"android_share\"}"
+        },
+        "url": "{{baseUrl}}/api/share-check"
+      }
+    },
+    {
+      "name": "Admin Anonymized Analytics (RBAC)",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+        "url": "{{baseUrl}}/api/admin/analytics"
+      }
+    }
+  ]
+}

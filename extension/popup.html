@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>CyberGuardian AI Guard</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <h2>CyberGuardian AI</h2>
+    <small>Privacy-first URL &amp; Scam Guard (Zero credential collection)</small>
+  </header>
+
+  <section id="tabStatus" class="card">Scanning active tab...</section>
+
+  <section class="card">
+    <label for="quickText"><strong>Quick Scam Check</strong></label>
+    <textarea id="quickText" rows="3" placeholder="Paste suspicious text or link..."></textarea>
+    <div class="actions">
+      <button id="scanTextBtn">Scan Message</button>
+      <a href="http://localhost:8000/emergency" target="_blank" class="danger-link">I Have Been Scammed (1930)</a>
+    </div>
+    <div id="quickResult"></div>
+  </section>
+
+  <script src="on_device_detector.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
